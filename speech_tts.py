@@ -18,6 +18,7 @@ import sys
 
 import state
 import wyoming
+import stt as _stt_mod
 from state import (CONFIG, HAS_WS, HAS_VAD,
                    is_cancelled, register_proc, unregister_proc,
                    get_http_session, send_progress, _pause_event)
@@ -1020,6 +1021,17 @@ def _play_azure(resp, text, quality, tts_rate, proc, progress_token=None,
 # talk_fullduplex (speak + listen simultaneously)
 # ---------------------------------------------------------------------------
 
+def _local_listen(seconds=None, mode=None, silence_timeout=None, progress_token=None,
+                  partial_cb=None):
+    """The listen half of a local-route Talk: stt() (itself skip_azure-aware)
+    wrapped in talk_fullduplex's result shape."""
+    cap = int(CONFIG.get("max_record_seconds", 120))
+    max_seconds = max(1, min(int(seconds or cap), cap))
+    heard = _stt_mod.stt(seconds=max_seconds, mode=mode, silence_timeout=silence_timeout,
+                         progress_token=progress_token, partial_cb=partial_cb)
+    return {"spoken": True, "text": (heard or {}).get("text", "")}
+
+
 def talk_fullduplex(text, quality="fast", speed=1.0, voice=None, pitch="default",
                     volume="default", seconds=30, mode=None, silence_timeout=None,
                     progress_token=None, subtitle_color=None, audio_level_cb=None,
@@ -1034,6 +1046,19 @@ def talk_fullduplex(text, quality="fast", speed=1.0, voice=None, pitch="default"
     if not text or not isinstance(text, str):
         return {"spoken": False, "error": "No text provided", "text": ""}
     text = text[:state._MAX_TTS_CHARS]
+
+    # Local route (gnome-speaks#195): when Azure is not to be attempted
+    # (speech_backend=local, SPEECH_FORCE_OFFLINE, Azure on cooldown) speak
+    # through tts() -- which routes to the LAN Wyoming server -- and then
+    # listen, in sequence. The full-duplex path below POSTs straight to Azure.
+    if wyoming.skip_azure():
+        spoken = tts(text, quality=quality, speed=speed, voice=voice, pitch=pitch,
+                     volume=volume, progress_token=progress_token,
+                     subtitle_color=subtitle_color, audio_level_cb=audio_level_cb)
+        if not spoken.get("spoken"):
+            return spoken
+        return _local_listen(seconds=seconds, mode=mode, silence_timeout=silence_timeout,
+                             progress_token=progress_token, partial_cb=partial_cb)
 
     ssml, tts_rate, headers, url = _prepare_tts(text, quality, speed, voice, pitch, volume)
 
