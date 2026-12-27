@@ -1061,7 +1061,11 @@ def talk_fullduplex(text, quality="fast", speed=1.0, voice=None, pitch="default"
         spoken = tts(text, quality=quality, speed=speed, voice=voice, pitch=pitch,
                      volume=volume, progress_token=progress_token,
                      subtitle_color=subtitle_color, audio_level_cb=audio_level_cb)
-        if not spoken.get("spoken"):
+        # tts() has two success shapes: {"spoken": ...} from the Azure route and
+        # {"ok": True, "engine": "wyoming"} from _play_wyoming. Testing "spoken"
+        # alone read a Wyoming success as a failure and returned it as the Talk
+        # result, so the listen never ran (gnome-speaks#195, katana 12-27 11:48).
+        if spoken.get("error") or spoken.get("cancelled") or not (spoken.get("spoken") or spoken.get("ok")):
             return spoken
         return _local_listen(seconds=seconds, mode=mode, silence_timeout=silence_timeout,
                              progress_token=progress_token, partial_cb=partial_cb)
