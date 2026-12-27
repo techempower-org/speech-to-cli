@@ -853,6 +853,13 @@ def stt(seconds=None, mode=None, silence_timeout=None, vad_aggressiveness=None,
                     mode = "vad"
                 else:
                     mode = "fixed"
+            # gnome-speaks#195 (listen half): streaming is an Azure WebSocket with
+            # no Wyoming route, so while Azure is skipped (speech_backend=local,
+            # SPEECH_FORCE_OFFLINE, Azure on cooldown) it failed twice at once and a
+            # local Talk() got {"error"} in the same second. stt_vad and stt_fixed
+            # both check skip_azure() and transcribe through _wyoming_stt.
+            if mode == "streaming" and wyoming.skip_azure():
+                mode = "vad" if HAS_VAD else "fixed"
 
             if mode == "streaming" and HAS_WS:
                 result = stt_streaming(max_seconds, progress_token=progress_token)
