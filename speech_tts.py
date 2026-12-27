@@ -1028,8 +1028,14 @@ def _local_listen(seconds=None, mode=None, silence_timeout=None, progress_token=
     cap = int(CONFIG.get("max_record_seconds", 120))
     max_seconds = max(1, min(int(seconds or cap), cap))
     heard = _stt_mod.stt(seconds=max_seconds, mode=mode, silence_timeout=silence_timeout,
-                         progress_token=progress_token, partial_cb=partial_cb)
-    return {"spoken": True, "text": (heard or {}).get("text", "")}
+                         progress_token=progress_token, partial_cb=partial_cb) or {}
+    result = {"spoken": True, "text": heard.get("text", "")}
+    # An stt error or cancel is the caller's verdict too (gnome-speaks#195: the
+    # error was dropped here and a failed listen read as a silent '' reply).
+    for key in ("error", "cancelled"):
+        if heard.get(key):
+            result[key] = heard[key]
+    return result
 
 
 def talk_fullduplex(text, quality="fast", speed=1.0, voice=None, pitch="default",
