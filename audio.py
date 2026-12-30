@@ -901,6 +901,17 @@ def _prewarm_all():
     """Pre-warm recorder + player + refresh STT WebSocket + TTS connection."""
     _prewarm_recorder()
     _prewarm_player(_prewarm_rate())  # 24 kHz for Azure, the server's rate for Wyoming
+    # The two Azure warm-ups below run only when Azure is the route: while it is skipped
+    # (speech_backend=local, SPEECH_FORCE_OFFLINE, Azure on cooldown) neither connection is
+    # used, and the HEAD answered 404 after every cycle (repro: tests/repros/prewarm_skip_azure.py)
+    try:
+        skip = wyoming.skip_azure()
+    except Exception:
+        skip = False
+    if skip:
+        with state._warmup_lock:
+            state._warmup_pending = False
+        return
     # Refresh STT WebSocket if it might have timed out
     try:
         if state.HAS_WS:
